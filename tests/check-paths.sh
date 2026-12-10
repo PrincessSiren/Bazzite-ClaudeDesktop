@@ -35,6 +35,11 @@ echo "=== Path and source checks ==="
 expect_match "${SETUP_SCRIPT}" 'MCP_CONFIG_DIR="\$\{HOME\}/\.config/Claude"' \
     "setup.sh writes MCP config to ~/.config/Claude"
 
+# Claude Desktop keeps its config owner-only (0600); writing it via a temp
+# file + mv must not leave it world-readable
+expect_match "${SETUP_SCRIPT}" '^install -m 600 /dev/null "\$\{MCP_CONFIG_TMP\}"' \
+    "setup.sh keeps the MCP config owner-only (0600 temp file before mv)"
+
 # Anthropic's official APT repository
 expect_match "${INSTALL_SCRIPT}" 'https://downloads\.claude\.ai/claude-desktop/apt/stable' \
     "install script uses Anthropic's official APT repo"
@@ -53,6 +58,17 @@ expect_match "${SETUP_SCRIPT}" 'distrobox-export --app /usr/share/applications/c
 # fails with "sudo: npm: command not found"
 expect_no_match "${INSTALL_SCRIPT}" '^[^#]*sudo +npm\b' \
     "install script does not run npm through bare sudo (breaks nvm installs)"
+
+# The app registers claude:// for com.anthropic.Claude.desktop (its own desktop
+# file / Wayland app id) on every launch, so the host launcher must use that
+# exact name, or sign-in links open nothing (or a different Claude install).
+expect_match "${SETUP_SCRIPT}" '^DESKTOP_FILE="\$\{APPS_DIR\}/com\.anthropic\.Claude\.desktop"' \
+    "setup.sh installs the host launcher as com.anthropic.Claude.desktop"
+expect_match "${SETUP_SCRIPT}" 'xdg-mime default com\.anthropic\.Claude\.desktop x-scheme-handler/claude' \
+    "setup.sh points claude:// links at the container app"
+# Another Claude install's launcher must be reported, never overwritten
+expect_match "${SETUP_SCRIPT}" 'warn .*another Claude Desktop launcher' \
+    "setup.sh warns instead of overwriting another Claude launcher"
 
 # Stale reference to the old .deb download variable
 expect_no_match "${SETUP_SCRIPT}" 'CLAUDE_DEB_URL' \

@@ -36,7 +36,7 @@ $EDITOR .env
 That's it. The script will:
 
 1. Create an Ubuntu 24.04 Distrobox container named `claude-desktop` with your configured directories mounted
-2. Install Claude Desktop via [Anthropic's official APT repository](https://code.claude.com/docs/en/desktop-linux) and its dependencies
+2. Install Claude Desktop via [Anthropic's official APT repository](https://code.claude.com/docs/en/desktop-linux) (or [claude-desktop-extra](#choosing-a-package-claude_package), if you pick it in `.env`) and its dependencies
 3. Install Node.js LTS and the MCP filesystem server (`@modelcontextprotocol/server-filesystem`)
 4. Write `~/.config/Claude/claude_desktop_config.json` — creating it on first run, updating only the `filesystem` entry on subsequent runs
 5. Export the app to your host desktop (app grid + `.desktop` launcher)
@@ -72,6 +72,7 @@ Copy `example.env` to `.env` and edit before running `setup.sh`. `.env` is exclu
 | `CONTAINER_NAME` | `claude-desktop` | Distrobox container name |
 | `CONTAINER_IMAGE` | `ubuntu:24.04` | Container base image |
 | `MOUNT_DIRS` | `/mnt/git` | Space-separated list of host paths to mount and expose to Claude |
+| `CLAUDE_PACKAGE` | `official` | Which Claude Desktop package to install: `official` or `extra` (see below) |
 
 **Example `.env` with multiple directories:**
 
@@ -85,6 +86,15 @@ MOUNT_DIRS="/mnt/git /home/user/projects /mnt/data"
 > ```bash
 > distrobox rm claude-desktop && ./setup.sh
 > ```
+
+### Choosing a package (`CLAUDE_PACKAGE`)
+
+| Value | Package | What you get |
+|---|---|---|
+| `official` (default) | `claude-desktop` from [Anthropic's APT repo](https://code.claude.com/docs/en/desktop-linux) | Anthropic's own Linux build |
+| `extra` | `claude-desktop-extra` from [patrickjaja/claude-desktop-extra](https://github.com/patrickjaja/claude-desktop-extra) | The same official app plus community Linux extras: custom themes (**Settings → Extra → Themes**, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>), multiple profiles, and more |
+
+`claude-desktop-extra` is a community project, not made by Anthropic. The two packages conflict, so only one can be installed. To switch, change `CLAUDE_PACKAGE` in `.env` and re-run `./setup.sh`: apt removes one and installs the other. Both use the same `claude-desktop` command, menu entry and `~/.config/Claude` settings, so nothing else changes.
 
 ---
 
@@ -252,11 +262,20 @@ distrobox enter --name claude-desktop -- npx -y @modelcontextprotocol/server-fil
 
 ### App not showing in app grid after export
 
-```bash
-distrobox enter --name claude-desktop -- distrobox-export --app /usr/share/applications/com.anthropic.Claude.desktop
-```
+Re-run `./setup.sh`. It exports the launcher and installs it as `~/.local/share/applications/com.anthropic.Claude.desktop` ("Claude (on claude-desktop)"). Then refresh your app grid (log out/in, or `killall gnome-shell` on GNOME).
 
-Then refresh your app grid (log out/in or `killall gnome-shell` on GNOME).
+### The old Claude opens instead, or sign-in links open the wrong app
+
+Claude Desktop registers `claude://` links (sign-in, "New chat") for `com.anthropic.Claude.desktop` every time it starts, and only one copy can run at a time because every install shares `~/.config/Claude`. If you also have an AppImage or Flatpak Claude, its launcher may already use that name. `setup.sh` won't overwrite another install's launcher; it prints a warning naming it instead.
+
+To switch fully to the container app:
+
+1. Quit the other Claude (tray icon → Quit).
+2. Move its launcher away (and any Desktop shortcut to it), plus the AppImage if you no longer want it:
+   ```bash
+   mv ~/.local/share/applications/com.anthropic.Claude.desktop ~/com.anthropic.Claude.desktop.old
+   ```
+3. Re-run `./setup.sh`.
 
 ---
 
@@ -280,6 +299,9 @@ config/claude_desktop_config.example.json   # MCP config reference template
 config/claude_desktop_config.json           # Local MCP config override (git-ignored)
 scripts/install-in-container.sh             # Runs inside the container (called by setup.sh)
 tests/lint.sh                               # shellcheck + JSON validation
+tests/check-package-choice.sh               # CLAUDE_PACKAGE selects the right repo/package (offline)
+tests/check-desktop-export.sh               # Launcher naming/claude:// handling, against a throwaway HOME
+tests/check-apt-repo.sh                     # Both APT repos are reachable by apt (needs network)
 hooks/pre-commit                            # Git pre-commit hook (runs lint.sh)
 hooks/install-hooks.sh                      # Wires hooks/ into .git/hooks/
 .github/workflows/ci.yml                    # CI: lint on push/PR to main

@@ -8,6 +8,8 @@ This repo sets up Claude Desktop on Bazzite Linux using a Distrobox container. S
 bash tests/lint.sh
 bash tests/check-deps.sh
 bash tests/check-paths.sh
+bash tests/check-package-choice.sh
+bash tests/check-desktop-export.sh
 bash tests/check-apt-repo.sh   # needs network
 ```
 
@@ -24,7 +26,9 @@ Checks all `.sh` files with shellcheck and validates all `.json` files with `pyt
 | `config/claude_desktop_config.example.json` | MCP config reference / multi-server example |
 | `config/claude_desktop_config.json` | Local MCP config template (git-ignored) — used as the base on first install; setup.sh always overwrites only the `filesystem` entry |
 | `tests/lint.sh` | Shell + JSON linting |
-| `tests/check-apt-repo.sh` | Checks the APT repo URL is reachable by apt (no redirects) and publishes the package we install |
+| `tests/check-package-choice.sh` | Offline: `CLAUDE_PACKAGE` (`official`/`extra`) selects the right repo and package, via `install-in-container.sh --print-apt-config` |
+| `tests/check-desktop-export.sh` | Runs setup.sh's desktop-integration section against a throwaway HOME with stubbed distrobox/xdg-mime |
+| `tests/check-apt-repo.sh` | Checks both APT repos are reachable by apt (no redirects) and publish the package we install |
 
 ## Test Driven Development
 When building or planning a new feature, the first step should be to build or update a test, to ensure the end goal is met, if at all possible. When the build is finished, the test should pass. Tests should be added to the git actions that run on merge to main. Tests may be lint checks, syntax validation, or functional/integration tests as appropriate to the change.
@@ -33,7 +37,9 @@ When building or planning a new feature, the first step should be to build or up
 
 - All scripts must pass `shellcheck` with no warnings before committing (enforced by pre-commit hook and CI)
 - `setup.sh` and `install-in-container.sh` must remain idempotent — safe to re-run
-- Claude Desktop is installed via Anthropic's official APT repo (`downloads.claude.ai`, docs: https://code.claude.com/docs/en/desktop-linux); the repo URL is a variable at the top of `scripts/install-in-container.sh` — update it there if the source changes
+- Claude Desktop is installed via Anthropic's official APT repo (`downloads.claude.ai`, docs: https://code.claude.com/docs/en/desktop-linux) by default, or `claude-desktop-extra` (patrickjaja, adds themes/profiles) when `CLAUDE_PACKAGE=extra` in `.env`. Each source's repo URL, key and package are set in the `case` block at the top of `scripts/install-in-container.sh` — update them there if a source changes. Both packages install `/usr/bin/claude-desktop` and `com.anthropic.Claude.desktop` and write the same `claude-desktop.list`, so switching swaps them cleanly (extra Conflicts/Replaces claude-desktop)
+- The host launcher must be named `com.anthropic.Claude.desktop`: the app registers `claude://` for that name (its desktop file and Wayland app id) in `~/.config/mimeapps.list` on every launch. setup.sh renames distrobox's `<container>-com.anthropic.Claude.desktop` export to it, but never overwrites a launcher with that name that belongs to another install (AppImage, Flatpak); it warns instead
+- Tests that call `install-in-container.sh` must use `--print-apt-config` and guard that it exists first: without it the script runs the real install
 - Do not overwrite `~/.config/Claude/claude_desktop_config.json` if it already exists (user may have customized it)
 - The git hooks in `hooks/` are wired up by `hooks/install-hooks.sh`, which is called by `setup.sh`
 

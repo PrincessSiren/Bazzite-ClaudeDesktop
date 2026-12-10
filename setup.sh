@@ -18,6 +18,7 @@ CONTAINER_NAME="${CONTAINER_NAME:-claude-desktop}"
 CONTAINER_IMAGE="${CONTAINER_IMAGE:-ubuntu:24.04}"
 MOUNT_DIRS="${MOUNT_DIRS:-/mnt/git}"
 ENABLE_LOGGING="${ENABLE_LOGGING:-false}"
+CLAUDE_PACKAGE="${CLAUDE_PACKAGE:-official}"
 LOG_FILE="${LOG_FILE:-${HOME}/.cache/claude-desktop-setup.log}"
 
 # Split MOUNT_DIRS into an array on whitespace
@@ -57,6 +58,14 @@ if ! command -v distrobox &>/dev/null; then
     exit 1
 fi
 info "distrobox found: $(command -v distrobox)"
+
+case "${CLAUDE_PACKAGE}" in
+    official|extra) info "Claude Desktop package: ${CLAUDE_PACKAGE}" ;;
+    *)
+        error "Unknown CLAUDE_PACKAGE '${CLAUDE_PACKAGE}' in .env: use 'official' or 'extra'."
+        exit 1
+        ;;
+esac
 
 for dir in "${MOUNT_DIRS_ARRAY[@]}"; do
     if [[ ! -d "${dir}" ]]; then
@@ -104,12 +113,13 @@ INSTALL_SCRIPT_TMP="${HOME}/.cache/claude-desktop-install.sh"
 mkdir -p "${HOME}/.cache"
 cp "${INSTALL_SCRIPT}" "${INSTALL_SCRIPT_TMP}"
 info "Running install script inside '${CONTAINER_NAME}'..."
-if distrobox enter --name "${CONTAINER_NAME}" -- bash "${INSTALL_SCRIPT_TMP}"; then
+if distrobox enter --name "${CONTAINER_NAME}" -- bash "${INSTALL_SCRIPT_TMP}" "${CLAUDE_PACKAGE}"; then
     info "In-container install complete."
 else
     warn "Install script exited with an error — Claude Desktop may not be installed."
-    warn "Common cause: the APT repository has moved. Check CLAUDE_APT_REPO in:"
+    warn "Common cause: the APT repository has moved. Check CLAUDE_APT_REPO for '${CLAUDE_PACKAGE}' in:"
     warn "  ${SCRIPT_DIR}/scripts/install-in-container.sh"
+    warn "Verify the repos with: bash ${SCRIPT_DIR}/tests/check-apt-repo.sh"
     warn "Continuing with the rest of setup (MCP config, desktop integration)..."
 fi
 rm -f "${INSTALL_SCRIPT_TMP}"
@@ -134,6 +144,11 @@ MCP_CONFIG_FILE="${MCP_CONFIG_DIR}/claude_desktop_config.json"
 LOCAL_MCP_CONFIG="${SCRIPT_DIR}/config/claude_desktop_config.json"
 MCP_CONFIG_TMP="${MCP_CONFIG_FILE}.tmp"
 mkdir -p "${MCP_CONFIG_DIR}"
+# Claude Desktop keeps this file owner-only (0600). Create the temp file that
+# way before writing to it, so the mv below never leaves the config readable
+# by other users, not even briefly.
+rm -f "${MCP_CONFIG_TMP}"
+install -m 600 /dev/null "${MCP_CONFIG_TMP}"
 
 # Earlier versions wrote to ~/.config/claude (lowercase), which Claude Desktop
 # never reads. Carry that config over once so user-added servers aren't lost.
@@ -199,7 +214,27 @@ info "Exporting Claude Desktop app to host..."
 distrobox enter --name "${CONTAINER_NAME}" -- \
     distrobox-export --app /usr/share/applications/com.anthropic.Claude.desktop 2>/dev/null || true
 
-DESKTOP_FILE="${APPS_DIR}/${CONTAINER_NAME}-com.anthropic.Claude.desktop"
+# distrobox-export names its copy <container>-com.anthropic.Claude.desktop, but
+# Claude registers claude:// links (sign-in, "New chat") for its own desktop
+# file name, com.anthropic.Claude.desktop, on every launch. That name is also
+# its Wayland app id. Install the launcher under that name so links, window
+# grouping and the global shortcut all reach the container app.
+EXPORTED_FILE="${APPS_DIR}/${CONTAINER_NAME}-com.anthropic.Claude.desktop"
+DESKTOP_FILE="${APPS_DIR}/com.anthropic.Claude.desktop"
+if [[ -f "${EXPORTED_FILE}" ]]; then
+    if [[ -f "${DESKTOP_FILE}" ]] && ! grep -q "distrobox-enter  *-n ${CONTAINER_NAME} " "${DESKTOP_FILE}"; then
+        # Not ours: e.g. an AppImage or Flatpak install. Never overwrite it.
+        warn "${DESKTOP_FILE} is another Claude Desktop launcher (not this container), so it was left alone:"
+        warn "  $(grep -m1 '^Exec=' "${DESKTOP_FILE}")"
+        warn "Claude sends claude:// links to that launcher, so sign-in links will open that install."
+        warn "To use the container app, move that file (and the app it launches) away and re-run ./setup.sh."
+        DESKTOP_FILE="${EXPORTED_FILE}"
+    else
+        mv -f "${EXPORTED_FILE}" "${DESKTOP_FILE}"
+        info "Installed launcher as ${DESKTOP_FILE}"
+    fi
+fi
+
 if [[ -f "${DESKTOP_FILE}" ]]; then
     # Patch all Exec= lines to prepend Wayland env var (idempotent guard included)
     if ! grep -q "ELECTRON_OZONE_PLATFORM_HINT" "${DESKTOP_FILE}"; then
@@ -208,6 +243,11 @@ if [[ -f "${DESKTOP_FILE}" ]]; then
     else
         info "Wayland patch already applied to ${DESKTOP_FILE}."
     fi
+    if [[ "${DESKTOP_FILE}" == "${APPS_DIR}/com.anthropic.Claude.desktop" ]]; then
+        # The app sets this itself on launch; set it now so links work before then.
+        xdg-mime default com.anthropic.Claude.desktop x-scheme-handler/claude 2>/dev/null || true
+    fi
+    update-desktop-database "${APPS_DIR}" 2>/dev/null || true
 else
     warn "Could not find exported .desktop file at ${DESKTOP_FILE}"
     warn "You can export manually by running inside the container:"
@@ -227,6 +267,7 @@ bash "${SCRIPT_DIR}/hooks/install-hooks.sh"
 header "=== Done ==="
 echo ""
 echo "  Container:      ${CONTAINER_NAME}"
+echo "  Package:        ${CLAUDE_PACKAGE}"
 echo "  App launcher:   ${DESKTOP_FILE}"
 echo "  MCP config:     ${MCP_CONFIG_FILE}"
 echo "  Mounted dirs:   ${MOUNT_DIRS_ARRAY[*]}"

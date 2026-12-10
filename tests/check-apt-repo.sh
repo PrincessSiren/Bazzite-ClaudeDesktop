@@ -24,26 +24,6 @@ NC='\033[0m'
 pass() { echo -e "  ${GREEN}PASS${NC}  $1"; PASS=$((PASS + 1)); }
 fail() { echo -e "  ${RED}FAIL${NC}  $1"; FAIL=$((FAIL + 1)); }
 
-# Read a VAR="value" assignment from the install script without executing it.
-read_var() {
-    sed -n -E "s/^$1=\"([^\"]*)\".*/\1/p" "${INSTALL_SCRIPT}" | head -1
-}
-
-echo "=== Claude Desktop APT repository checks ==="
-
-KEY_URL="$(read_var CLAUDE_APT_KEY_URL)"
-# CLAUDE_APT_REPO is "deb [options] <uri> <suite> <component>"
-read -r _ REPO_URI SUITE COMPONENT <<< "$(read_var CLAUDE_APT_REPO | sed -E 's/\[[^]]*\] *//')"
-# Package name from the `apt-get install -y <package>` line
-PACKAGE="$(sed -n -E 's/^sudo apt-get install -y ([a-z0-9][a-z0-9.+-]*)$/\1/p' "${INSTALL_SCRIPT}" | head -1)"
-
-if [[ -z "${KEY_URL}" || -z "${REPO_URI:-}" || -z "${SUITE:-}" || -z "${COMPONENT:-}" || -z "${PACKAGE}" ]]; then
-    fail "could not read CLAUDE_APT_KEY_URL, CLAUDE_APT_REPO or the Claude package name from scripts/install-in-container.sh"
-    echo ""
-    echo "Results: ${PASS} passed, ${FAIL} failed."
-    exit 1
-fi
-
 # Fetch a URL without following redirects; pass only on HTTP 200.
 check_no_redirect() {
     local url="$1"
@@ -58,19 +38,53 @@ check_no_redirect() {
     fi
 }
 
-DISTS="${REPO_URI}/dists/${SUITE}"
+# check_source <official|extra> — check one CLAUDE_PACKAGE choice's repo.
+check_source() {
+    local choice="$1" config key_url repo package uri suite component dists packages_url packages_index
+    echo "--- CLAUDE_PACKAGE=${choice}"
 
-check_no_redirect "${KEY_URL}"
-# apt accepts either a signed InRelease or Release + detached Release.gpg.
-check_no_redirect "${DISTS}/Release"
-check_no_redirect "${DISTS}/Release.gpg"
+    if ! config="$(bash "${INSTALL_SCRIPT}" --print-apt-config "${choice}")"; then
+        fail "install-in-container.sh --print-apt-config ${choice} failed"
+        return
+    fi
+    key_url="$(sed -n 's/^CLAUDE_APT_KEY_URL=//p' <<< "${config}")"
+    repo="$(sed -n 's/^CLAUDE_APT_REPO=//p' <<< "${config}")"
+    package="$(sed -n 's/^CLAUDE_APT_PACKAGE=//p' <<< "${config}")"
+    # "deb [options] <uri> <suite> [component]"; a flat repo has suite "./"
+    read -r _ uri suite component <<< "$(sed -E 's/\[[^]]*\] *//' <<< "${repo}")"
 
-packages_url="${DISTS}/${COMPONENT}/binary-amd64/Packages"
-packages_index="$(curl -sSf --max-time 60 "${packages_url}" 2>&1)" || true
-if grep -qx "Package: ${PACKAGE}" <<< "${packages_index}"; then
-    pass "package '${PACKAGE}' is published in the amd64 index"
+    if [[ -z "${key_url}" || -z "${uri:-}" || -z "${suite:-}" || -z "${package}" ]]; then
+        fail "could not read the key URL, repo or package for '${choice}'"
+        return
+    fi
+
+    if [[ "${suite}" == "./" ]]; then
+        dists="${uri%/}"
+        packages_url="${dists}/Packages"
+    else
+        dists="${uri%/}/dists/${suite}"
+        packages_url="${dists}/${component}/binary-amd64/Packages"
+    fi
+
+    check_no_redirect "${key_url}"
+    # apt accepts either a signed InRelease or Release + detached Release.gpg.
+    check_no_redirect "${dists}/Release"
+    check_no_redirect "${dists}/Release.gpg"
+
+    packages_index="$(curl -sSf --max-time 60 "${packages_url}" 2>&1)" || true
+    if grep -qx "Package: ${package}" <<< "${packages_index}"; then
+        pass "package '${package}' is published in ${packages_url}"
+    else
+        fail "package '${package}' not found in ${packages_url}"
+    fi
+}
+
+# Never run the real installer: without print mode the script would install.
+if ! grep -q -- '--print-apt-config' "${INSTALL_SCRIPT}"; then
+    fail "install-in-container.sh supports --print-apt-config (not running it)"
 else
-    fail "package '${PACKAGE}' not found in ${packages_url}"
+    check_source official
+    check_source extra
 fi
 
 echo ""

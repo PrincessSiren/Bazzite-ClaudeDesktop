@@ -26,5 +26,11 @@ jobs:
       - name: Run path and source checks
         run: bash tests/check-paths.sh
 
+      - name: Run package choice checks
+        run: bash tests/check-package-choice.sh
+
+      - name: Run desktop export checks
+        run: bash tests/check-desktop-export.sh
+
       - name: Check Claude Desktop APT repository is reachable by apt
         run: bash tests/check-apt-repo.sh

@@ -69,7 +69,7 @@ done
 # ---------------------------------------------------------------------------
 header "=== Distrobox container ==="
 
-if distrobox list 2>/dev/null | grep -q "${CONTAINER_NAME}"; then
+if grep -q "${CONTAINER_NAME}" < <(distrobox list 2>/dev/null); then
     info "Container '${CONTAINER_NAME}' already exists — skipping creation."
     warn "If you added new directories to MOUNT_DIRS, recreate the container:"
     warn "  distrobox rm ${CONTAINER_NAME} && ./setup.sh"

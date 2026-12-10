@@ -13,9 +13,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - MCP config is written to `~/.config/Claude` (where Claude Desktop reads it), migrating any config from the old lowercase path
 - Desktop export targets `com.anthropic.Claude.desktop` by full path, and stale launchers exported by the old fuzzy match (including a duplicate Claude Code URL handler) are removed
 - Install script reports the `claude-desktop` binary instead of the Claude Code `claude` CLI
+- MCP server install no longer fails with `sudo: npm: command not found` when Node.js comes from nvm in the home directory
+- Pipe into `grep -q` under `pipefail` (shellcheck SC2337) in `setup.sh` and `tests/lint.sh`; in `setup.sh` it could make an existing container look missing
 
 ### Added
 - `tests/check-paths.sh` — static checks for config path, APT source, and desktop export, run in CI
+- `tests/check-apt-repo.sh` — checks the configured APT repo is reachable without redirects (apt refuses https→http) and publishes the package we install, run in CI
 
 ## [0.1.0] - 2026-04-19
 

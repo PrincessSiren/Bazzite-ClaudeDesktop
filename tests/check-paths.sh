@@ -49,6 +49,11 @@ expect_no_match "${INSTALL_SCRIPT}" 'command -v claude\b[^-]' \
 expect_match "${SETUP_SCRIPT}" 'distrobox-export --app /usr/share/applications/com\.anthropic\.Claude\.desktop' \
     "setup.sh exports the official desktop entry by full path"
 
+# sudo resets PATH, so a user-level Node (e.g. nvm in the shared home dir)
+# fails with "sudo: npm: command not found"
+expect_no_match "${INSTALL_SCRIPT}" '^[^#]*sudo +npm\b' \
+    "install script does not run npm through bare sudo (breaks nvm installs)"
+
 # Stale reference to the old .deb download variable
 expect_no_match "${SETUP_SCRIPT}" 'CLAUDE_DEB_URL' \
     "setup.sh does not reference the removed CLAUDE_DEB_URL"

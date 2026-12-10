@@ -42,7 +42,7 @@ done < <(find "${REPO_ROOT}" -name "*.sh" -not -path "*/.git/*" -print0)
 while IFS= read -r -d '' hook_file; do
     rel="${hook_file#"${REPO_ROOT}/"}"
     # Only check files that have a bash/sh shebang
-    if head -1 "${hook_file}" | grep -qE '^#!.*(bash|sh)'; then
+    if grep -qE '^#!.*(bash|sh)' < <(head -1 "${hook_file}"); then
         if shellcheck "${hook_file}"; then
             pass "${rel}"
         else

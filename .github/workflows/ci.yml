@@ -25,3 +25,6 @@ jobs:
 
       - name: Run path and source checks
         run: bash tests/check-paths.sh
+
+      - name: Check Claude Desktop APT repository is reachable by apt
+        run: bash tests/check-apt-repo.sh

@@ -104,5 +104,11 @@ fi
 # 6. Install MCP filesystem server
 # ---------------------------------------------------------------------------
 info "Installing @modelcontextprotocol/server-filesystem..."
-sudo npm install -g @modelcontextprotocol/server-filesystem
+# A user-level Node (e.g. nvm in the shared home dir) has a user-writable
+# prefix and is not on sudo's PATH, so only use sudo when it is needed.
+if [[ -w "$(npm prefix -g)" ]]; then
+    npm install -g @modelcontextprotocol/server-filesystem
+else
+    sudo env "PATH=${PATH}" npm install -g @modelcontextprotocol/server-filesystem
+fi
 info "MCP filesystem server installed."

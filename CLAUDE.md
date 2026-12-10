@@ -6,6 +6,9 @@ This repo sets up Claude Desktop on Bazzite Linux using a Distrobox container. S
 
 ```bash
 bash tests/lint.sh
+bash tests/check-deps.sh
+bash tests/check-paths.sh
+bash tests/check-apt-repo.sh   # needs network
 ```
 
 Requires `shellcheck` and `python3`. On Ubuntu/Debian: `sudo apt-get install shellcheck`. On Bazzite: `sudo rpm-ostree install ShellCheck`.
@@ -21,6 +24,7 @@ Checks all `.sh` files with shellcheck and validates all `.json` files with `pyt
 | `config/claude_desktop_config.example.json` | MCP config reference / multi-server example |
 | `config/claude_desktop_config.json` | Local MCP config template (git-ignored) — used as the base on first install; setup.sh always overwrites only the `filesystem` entry |
 | `tests/lint.sh` | Shell + JSON linting |
+| `tests/check-apt-repo.sh` | Checks the APT repo URL is reachable by apt (no redirects) and publishes the package we install |
 
 ## Test Driven Development
 When building or planning a new feature, the first step should be to build or update a test, to ensure the end goal is met, if at all possible. When the build is finished, the test should pass. Tests should be added to the git actions that run on merge to main. Tests may be lint checks, syntax validation, or functional/integration tests as appropriate to the change.
